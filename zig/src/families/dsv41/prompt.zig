@@ -664,14 +664,15 @@ pub const Chunk = struct {
         ch.gxh = try a.take(128 * max_gk * 2);
         ch.gz = try a.take(@max(max_gz, 1) * 4);
         {
-            // a dense indexer wk (the 1214 pack) rounds its fp32 rows to bf16 through dense_y (none: nothing taken)
+            // a dense indexer wk (the 1214 pack) or compressor wkv at ratio 1 (Mia-AiLab's 1214: bf16 out) rounds its fp32
+            // rows to bf16 through dense_y (none: nothing taken)
             var dense_n: usize = 0;
-            for (e.w.layers) |lay| {
-                const l = lay.idx_wk orelse continue;
+            for (e.w.layers) |lay| for ([_]?weights.Linear{ lay.idx_wk, lay.comp_wkv }) |ol| {
+                const l = ol orelse continue;
                 if (l.dense != 0) dense_n = @max(dense_n, l.n);
-            }
-            if (e.w.dspark) |ds| for (ds.blocks) |lay| {
-                const l = lay.idx_wk orelse continue;
+            };
+            if (e.w.dspark) |ds| for (ds.blocks) |lay| for ([_]?weights.Linear{ lay.idx_wk, lay.comp_wkv }) |ol| {
+                const l = ol orelse continue;
                 if (l.dense != 0) dense_n = @max(dense_n, l.n);
             };
             if (dense_n != 0) {
@@ -807,7 +808,7 @@ pub fn groupedZ(e: *const Engine, ch: *const Chunk, gz: u64, m: usize, ls: []con
     var off: usize = 0;
     for (ls, 0..) |l, i| {
         if (l.dense != 0) {
-            // a dense member (the 1214 pack's indexer wk, Engram wkv): dense.zig's GEMV, no rotated rows
+            // a dense member (the 1214 packs' indexer wk, Engram wkv, compressor wkv / wgate): dense.zig's GEMV, no rotated rows
             try denseRows(e, ch, m, l, xs[i], ldxs[i], outs[i], ldos[i], types[i]);
             continue;
         }
