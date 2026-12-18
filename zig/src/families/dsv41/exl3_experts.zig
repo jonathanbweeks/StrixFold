@@ -236,17 +236,22 @@ pub fn pfPlan(ex: weights.Experts, sc: Scratch, x: u64, x_stride: usize, pick: u
         .nm = if (nm == 128) 1 else 0,
         .grids = .{ 1, (e + 7) / 8, p, @min((r * (d / 4) + 255) / 256, 8192) },
     };
+    // count_body buckets jobs by whole bits (even K2 4..12) only; with any other K2 present (an odd K2: Mia-AiLab's
+    // 2.5 bpw experts) it leaves the jobs uncompacted and each K2's launch must cover every job (the kernel skips other bits).
+    const bounded = if (ex.k2_counts) |cnts| for (0..17) |k| {
+        if ((k & 1 == 1 or k < 4 or k > 12) and (cnts[0][k] != 0 or cnts[1][k] != 0)) break false;
+    } else true else false;
     for (0..17) |k2| {
         if (masks[0] >> @intCast(k2) & 1 != 0) {
             if (plan.n_gu == plan.k2_gu.len) return null;
             plan.k2_gu[plan.n_gu] = @intCast(k2);
-            plan.gu_jobs[plan.n_gu] = if (ex.k2_counts) |cnts| pfK2JobsBound(maxjobs, p, r, nm, cnts[0][k2]) else maxjobs;
+            plan.gu_jobs[plan.n_gu] = if (bounded) pfK2JobsBound(maxjobs, p, r, nm, ex.k2_counts.?[0][k2]) else maxjobs;
             plan.n_gu += 1;
         }
         if (masks[1] >> @intCast(k2) & 1 != 0) {
             if (plan.n_d == plan.k2_d.len) return null;
             plan.k2_d[plan.n_d] = @intCast(k2);
-            plan.d_jobs[plan.n_d] = if (ex.k2_counts) |cnts| pfK2JobsBound(maxjobs, p, r, nm, cnts[1][k2]) else maxjobs;
+            plan.d_jobs[plan.n_d] = if (bounded) pfK2JobsBound(maxjobs, p, r, nm, ex.k2_counts.?[1][k2]) else maxjobs;
             plan.n_d += 1;
         }
     }
