@@ -1010,6 +1010,12 @@ pub fn mm(e: *const Engine, ch: *const Chunk, l: weights.Linear, x: u64, ldx: us
 
 /// Batched prompt mm for 2..4 dense EXL3 projections sharing the same row count (> 128).
 fn mmBatch(e: *const Engine, ch: *const Chunk, ls: []const weights.Linear, xs: []const u64, ldxs: []const usize, outs: []const u64, out_types: []const tri_markov.OutType, oss: []const usize) !void {
+    // a dense projection in the batch (a pack that keeps the compressor's wkv / wgate at 16 bits, e.g. Mia-AiLab's 1214) has no EXL3
+    // K2 (exl3_prefill.matmulBatch's per-layer fallback would ask exl3.unpack for K2 0): each linear through mmRows instead
+    for (ls) |l| if (l.dense != 0) {
+        for (ls, xs, ldxs, outs, out_types, oss) |li, x, ldx, out, ot, os| try mmRows(e, ch, ch.n, li, x, ldx, out, ot, os);
+        return;
+    };
     try exl3_prefill.matmulBatch(e.pf, e.t, ch.ws, ls, xs, .bf16, ldxs, outs, out_types, oss, ch.n);
 }
 
